@@ -59096,7 +59096,8 @@ AR.IconScale = function(weaponLength)
 	return math.floor(math.clamp(s, 0.6, 1.6) * 10 + 0.5) / 10
 end
 
--- w = {size, center, worldSize} weapon in Primary frame, c = {size, worldSize} custom in source-root frame
+-- w = {size, center, worldSize, worldCenter} weapon in Primary frame (worldCenter = world-axis box center, in Primary frame)
+-- c = {size, center, worldSize, worldCenter} custom in source-root frame (worldCenter = world-axis box center, in root frame)
 -- flips = {front = bool, up = bool}
 AR.Solve = function(T, w, c, flips)
 	local CF, zero = T.CFrame, T.Vector3.zero
@@ -59127,7 +59128,18 @@ AR.Solve = function(T, w, c, flips)
 	local wLen, cLen = ax(w.size, wiL), ax(c.size, ciL)
 	if cMax < 0.001 or cLen < 0.001 or wLen < 0.001 then return nil, "model has no usable size" end
 	local scale = math.floor(math.clamp((wLen * cMax) / (cLen * wMax), 0.1, 5) * 100 + 0.5) / 100
-	return {scale = scale, rot_x = deg(rx), rot_y = deg(ry), rot_z = deg(rz), eDes = eDes, base = base, weaponLength = wLen, icon = AR.IconScale(wLen), weaponFront = wL, weaponUp = wM, customLongAxis = ciL, customUpAxis = ciM}
+	local r = {scale = scale, rot_x = deg(rx), rot_y = deg(ry), rot_z = deg(rz), eDes = eDes, base = base, weaponLength = wLen, icon = AR.IconScale(wLen), weaponFront = wL, weaponUp = wM, customLongAxis = ciL, customUpAxis = ciM}
+	-- FitIntoBody centers the WORLD-axis box of the custom model on the WORLD-axis box of the weapon.
+	-- For a model authored rotated, or with its pivot away from its middle, that is not its real center,
+	-- so the difference is cancelled here with the offset sliders.
+	local eAct = CF.Angles(math.rad(r.rot_x), math.rad(r.rot_y), math.rad(r.rot_z)) * base
+	local u = (wMax * scale) / cMax
+	local off = (w.center - w.worldCenter) - eAct:VectorToWorldSpace((c.center - c.worldCenter) * u)
+	r.off_x = math.floor(math.clamp(off.X, -4, 4) * 100 + 0.5) / 100
+	r.off_y = math.floor(math.clamp(off.Y, -4, 4) * 100 + 0.5) / 100
+	r.off_z = math.floor(math.clamp(off.Z, -4, 4) * 100 + 0.5) / 100
+	r.offClamped = (math.abs(off.X) > 4) or (math.abs(off.Y) > 4) or (math.abs(off.Z) > 4)
+	return r
 end
 
 return AR
@@ -59154,11 +59166,11 @@ return nil, name .. " has no Primary part"
 end
 local T = A._kit.Types
 local size, center = AutoRig.Extent(T, queryDescendants, body, prim.CFrame, false, true)
-local worldSize = AutoRig.Extent(T, queryDescendants, body, T.CFrame.new(), false, true)
-if typeof(size) ~= "Vector3" or typeof(worldSize) ~= "Vector3" then
+local worldSize, worldCenterW = AutoRig.Extent(T, queryDescendants, body, T.CFrame.new(), false, true)
+if typeof(size) ~= "Vector3" or typeof(worldSize) ~= "Vector3" or typeof(center) ~= "Vector3" or typeof(worldCenterW) ~= "Vector3" then
 return nil, name .. " has no visible parts"
 end
-return {size = size, center = center, worldSize = worldSize}
+return {size = size, center = center, worldSize = worldSize, worldCenter = prim.CFrame:PointToObjectSpace(worldCenterW)}
 end
 
 v44.AutoRigCustomProfile = function(A, model)
@@ -59167,12 +59179,12 @@ if typeof(root) ~= "Instance" then
 return nil, "model has no parts"
 end
 local T = A._kit.Types
-local size = AutoRig.Extent(T, queryDescendants, model, root.CFrame, true, false)
-local worldSize = AutoRig.Extent(T, queryDescendants, model, T.CFrame.new(), true, false)
-if typeof(size) ~= "Vector3" or typeof(worldSize) ~= "Vector3" then
+local size, center = AutoRig.Extent(T, queryDescendants, model, root.CFrame, true, false)
+local worldSize, worldCenterW = AutoRig.Extent(T, queryDescendants, model, T.CFrame.new(), true, false)
+if typeof(size) ~= "Vector3" or typeof(worldSize) ~= "Vector3" or typeof(center) ~= "Vector3" or typeof(worldCenterW) ~= "Vector3" then
 return nil, "model has no visible parts"
 end
-return {size = size, worldSize = worldSize}
+return {size = size, center = center, worldSize = worldSize, worldCenter = root.CFrame:PointToObjectSpace(worldCenterW)}
 end
 
 v44.EditorModel = function(A)
@@ -59233,7 +59245,7 @@ end
 
 ed.scale = clampScale2(r.scale)
 ed.rot_x, ed.rot_y, ed.rot_z = clampDegrees2(r.rot_x), clampDegrees2(r.rot_y), clampDegrees2(r.rot_z)
-ed.off_x, ed.off_y, ed.off_z = 0, 0, 0
+ed.off_x, ed.off_y, ed.off_z = clampOffset2(r.off_x), clampOffset2(r.off_y), clampOffset2(r.off_z)
 
 local ui = S.ui
 v43.SetSlider(ui.size_slider, ed.scale)
@@ -59249,11 +59261,11 @@ v43.SetSlider(ui.icon_size_slider, S.icon_scale)
 end
 
 local sel = (type(S.selected) == "string") and S.weapons[S.selected]
-if opts.explicit and type(sel) == "table" and sel.weapon == weapon and typeof(sel.model) == "Instance" and normalizeAssetId(sel.asset_id) == normalizeAssetId(ed.asset_id) then
+if type(sel) == "table" and sel.weapon == weapon and typeof(sel.model) == "Instance" and normalizeAssetId(sel.asset_id) == normalizeAssetId(ed.asset_id) then
 A:ApplyEditorFit()
 end
 
-fn64(A, string.format("auto rig %s: size %.2fx, rot %g/%g/%g. Wrong way round? press flip front / flip up, then save weapon", weapon, ed.scale, ed.rot_x, ed.rot_y, ed.rot_z), "info", 5)
+fn64(A, string.format("auto rig %s: size %.2fx, rot %g/%g/%g, offset %.2f/%.2f/%.2f%s. Wrong way round? press flip front / flip up, then save weapon", weapon, ed.scale, ed.rot_x, ed.rot_y, ed.rot_z, ed.off_x, ed.off_y, ed.off_z, (r.offClamped and " (offset hit the +-4 limit)") or ""), "info", 6)
 return true
 end
 
