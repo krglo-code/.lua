@@ -59376,7 +59376,14 @@ end
 																								end
 																								A.Settings.weapon_map[u] = m.name
 																								A:SyncIcons(u)
-																								A:RefreshGun(u)
+																												A:RefreshGun(u)
+																												pcall(function()
+																													    local w = (type(A.Settings.weapons) == "table") and A.Settings.weapons[u] or nil
+																													    if type(w) == "table" then
+																														        if type(w.anim_inspect) == "string" and w.anim_inspect ~= "" then A.CustomFX.PlayAnim(A, u, "inspect") end
+																														        if type(w.sound_inspect) == "string" and w.sound_inspect ~= "" then A.CustomFX.PlaySound(A, u, "inspect") end
+																													    end
+																												end)
 																								return true
 																							end
 
@@ -59479,25 +59486,26 @@ end
 
 																								local a, z = f._functions, f._root.visuals_runtime.item_library_module
 																								local D = ((type(z) == "table") and (type(z.Items) == "table")) and z.Items[O]
-																								if type(D) ~= "table" then
-																									return
-																								end
-
-																								if type(D._solix_custom_weapon_image) ~= "string" then
-																									D._solix_custom_weapon_image = ((type(D.Image) == "string") and D.Image) or ""
-																								end
-
-																								if type(D._solix_custom_weapon_image_hd) ~= "string" then
-																									D._solix_custom_weapon_image_hd = ((type(D.ImageHighResolution) == "string") and D.ImageHighResolution) or D._solix_custom_weapon_image
-																								end
-
-																								local L = f:IconImage(O)
-																								z = D._solix_custom_weapon_image
-																								local S = ((type(L) == "string") and L) or z
-																								local Y = ((type(L) == "string") and O) or nil
-																								local h = D.Image
-																								D.Image = S
-																								D.ImageHighResolution = ((type(L) == "string") and L) or D._solix_custom_weapon_image_hd
+																												if type(D) ~= "table" then
+																													D = nil
+																												end
+																												if type(D) == "table" then
+																													if type(D._solix_custom_weapon_image) ~= "string" then
+																													    D._solix_custom_weapon_image = ((type(D.Image) == "string") and D.Image) or ""
+																													end
+																													if type(D._solix_custom_weapon_image_hd) ~= "string" then
+																													    D._solix_custom_weapon_image_hd = ((type(D.ImageHighResolution) == "string") and D.ImageHighResolution) or D._solix_custom_weapon_image
+																													end
+																												end
+																												local L = f:IconImage(O)
+																												z = (type(D) == "table") and D._solix_custom_weapon_image or ""
+																												local S = ((type(L) == "string") and L) or z
+																												local Y = ((type(L) == "string") and O) or nil
+																												local h = (type(D) == "table") and D.Image or ""
+																												if type(D) == "table" then
+																													D.Image = S
+																													D.ImageHighResolution = ((type(L) == "string") and L) or D._solix_custom_weapon_image_hd
+																												end
 																								local l, Z = f._localPlayer, {}
 																								D = (typeof(l) == "Instance") and l:FindFirstChild("PlayerGui");
 
@@ -59706,7 +59714,8 @@ end
 																								O.Name = m.name
 																								O:SetAttribute("SolixCustomWeapon", true)
 																								O.Parent = a
-																								m.model = O
+																												m.model = O
+																												pcall(function() A.CustomFX.Detect(A, O, m.name) end)
 																								copyFit(m, m)
 																								A.Settings.weapons[m.name] = m
 																								return true
@@ -60273,6 +60282,104 @@ else
 																							end
 
 																							v44.Bridge = function(A,f)f.custom_weapon_icon_image=function(u)return A:IconImage(u);end;f.custom_weapon_bootstrap_from_disk=function()A:BootstrapFromDisk();end;f.update_custom_weapon_ui=function()A:UpdateUi();end;f.CustomWeaponsController=A;return f;end
+																												v44.CustomFX = (function()
+																													local CF = {}
+																													local function isStr(x) return type(x) == "string" and x ~= "" end
+																													local function wOf(A, name)
+																													    local w = (type(A.Settings.weapons) == "table") and A.Settings.weapons[name]
+																													    if type(w) ~= "table" then return nil end
+																													    return w
+																													end
+																													local function ensure(w)
+																													    if type(w) ~= "table" then return end
+																													    local d = {
+																													        anim_reload = "", anim_inspect = "", anim_shoot = "", anim_aim = "",
+																													        sound_reload = "", sound_inspect = "", sound_shoot = "", sound_aim = "", sound_throw = "",
+																													    }
+																													    for k, v in next, d do
+																													        if type(w[k]) ~= "string" then w[k] = v end
+																													    end
+																													end
+																													-- Detect animations and sounds already on the chosen weapon model; fill empty slots.
+																													function CF.Detect(A, model, name)
+																													    local ok, res = pcall(function()
+																													        if typeof(model) ~= "Instance" then return end
+																													        local w = wOf(A, name)
+																													        if type(w) ~= "table" then return end
+																													        ensure(w)
+																													        local animator = nil
+																													        local function scanAnim(inst)
+																													            if inst:IsA("Animation") and isStr(inst.AnimationId) then
+																													                local l = string.lower(inst.Name)
+																													                if animator == nil and inst.Parent and inst.Parent:IsA("Animator") then animator = inst.Parent end
+																													                if w.anim_shoot == "" and (string.find(l, "shoot") or string.find(l, "fire")) then w.anim_shoot = inst.AnimationId end
+																													                if w.anim_reload == "" and string.find(l, "reload") then w.anim_reload = inst.AnimationId end
+																													                if w.anim_inspect == "" and string.find(l, "inspect") then w.anim_inspect = inst.AnimationId end
+																													                if w.anim_aim == "" and string.find(l, "aim") then w.anim_aim = inst.AnimationId end
+																													            end
+																													            if inst:IsA("Sound") and isStr(inst.SoundId) then
+																													                local l = string.lower(inst.Name)
+																													                if w.sound_shoot == "" and (string.find(l, "shoot") or string.find(l, "fire")) then w.sound_shoot = inst.SoundId end
+																													                if w.sound_reload == "" and string.find(l, "reload") then w.sound_reload = inst.SoundId end
+																													                if w.sound_inspect == "" and string.find(l, "inspect") then w.sound_inspect = inst.SoundId end
+																													                if w.sound_aim == "" and string.find(l, "aim") then w.sound_aim = inst.SoundId end
+																													                if w.sound_throw == "" and string.find(l, "throw") then w.sound_throw = inst.SoundId end
+																													            end
+																													            for _, c in next, inst:GetChildren() do scanAnim(c) end
+																													        end
+																													        scanAnim(model)
+																													    end)
+																													    if not ok then warn("[solix-cfx] detect failed: " .. tostring(res)) end
+																													end
+																													function CF.PlaySound(A, name, kind)
+																													    local ok, res = pcall(function()
+																													        local w = wOf(A, name)
+																													        if type(w) ~= "table" then return end
+																													        local id = w["sound_" .. kind]
+																													        if not isStr(id) then return end
+																													        local soundService = game:GetService("SoundService")
+																													        local s = Instance.new("Sound")
+																													        s.SoundId = id
+																													        s.Volume = 0.8
+																													        s.Parent = soundService
+																													        s:Play()
+																													        game:GetService("Debris"):AddItem(s, 8)
+																													    end)
+																													    if not ok then warn("[solix-cfx] sound(" .. tostring(kind) .. ") failed: " .. tostring(res)) end
+																													end
+																													function CF.PlayAnim(A, name, kind)
+																													    local ok, res = pcall(function()
+																													        local w = wOf(A, name)
+																													        if type(w) ~= "table" then return end
+																													        local id = w["anim_" .. kind]
+																													        if not isStr(id) then return end
+																													        local lp = game:GetService("Players").LocalPlayer
+																													        if typeof(lp) ~= "Instance" then return end
+																													        local char = lp.Character
+																													        if typeof(char) ~= "Instance" then return end
+																													        local hum = char:FindFirstChildOfClass("Humanoid")
+																													        if typeof(hum) ~= "Instance" then return end
+																													        local anim = Instance.new("Animation")
+																													        anim.AnimationId = id
+																													        local track = hum:LoadAnimation(anim)
+																													        track:Play()
+																													        game:GetService("Debris"):AddItem(anim, 8)
+																													    end)
+																													    if not ok then warn("[solix-cfx] anim(" .. tostring(kind) .. ") failed: " .. tostring(res)) end
+																													end
+																													function CF.ApplyToWeapon(A, model, name)
+																													    CF.Detect(A, model, name)
+																													    local w = wOf(A, name)
+																													    if type(w) ~= "table" then return end
+																													    ensure(w)
+																													    if A.Settings.enabled ~= true then return end
+																													    local lp = game:GetService("Players").LocalPlayer
+																													    if typeof(lp) == "Instance" and typeof(lp.Character) == "Instance" then
+																													        if isStr(w.anim_inspect) then CF.PlayAnim(A, name, "inspect") end
+																													    end
+																													end
+																													return CF
+																												end)()
 																							return v44
 																						end
 
